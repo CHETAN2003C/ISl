@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ISL Translator - Multi-Modal Prototype</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <h1>🤟 Multi-Modal ISL Translator</h1>
+            <p class="subtitle">Real-time Indian Sign Language Translation with Sentiment & Grammar Awareness</p>
+        </header>
+
+        <!-- Main Content -->
+        <div class="main-content">
+            
+            <!-- Video Feed Section -->
+            <section class="video-section">
+                <div class="video-container">
+                    <!-- Webcam input video (hidden) -->
+                    <video id="video" autoplay playsinline muted></video>
+                    
+                    <!-- Canvas overlay for landmarks -->
+                    <canvas id="overlay"></canvas>
+                    
+                    <!-- Loading indicator -->
+                    <div id="loading" class="loading hidden">
+                        <p>Loading MediaPipe models...</p>
+                    </div>
+                    
+                    <!-- Connection status -->
+                    <div id="status" class="status-badge">
+                        <span id="status-text">Initializing...</span>
+                    </div>
+                </div>
+                
+                <!-- Control buttons -->
+                <div class="controls">
+                    <button id="start-btn" class="btn btn-primary">Start Translation</button>
+                    <button id="stop-btn" class="btn btn-secondary hidden">Stop Translation</button>
+                    <button id="reset-btn" class="btn btn-neutral">Reset</button>
+                    <button id="save-pdf-btn" class="btn btn-neutral">Save PDF</button>
+                </div>
+            </section>
+
+            <!-- Prediction Output Section -->
+            <section class="output-section">
+                <h2>Translation Output</h2>
+                
+                <!-- Main translation display -->
+                <div class="translation-box">
+                    <div class="translation-label">Translated Text</div>
+                    <div id="translation" class="translation-text">Waiting for input...</div>
+                </div>
+
+                <div class="guide-section">
+                    <h3>Prototype Sign Guide</h3>
+                    <div class="guide-row">
+                        <label for="guide-word-select" class="guide-label">Prototype Sign</label>
+                        <select id="guide-word-select" class="guide-select">
+                            <option value="HELLO">HELLO</option>
+                            <option value="YES">YES</option>
+                            <option value="NO">NO</option>
+                            <option value="BYE">BYE</option>
+                            <option value="GOOD">GOOD</option>
+                            <option value="BAD">BAD</option>
+                        </select>
+                    </div>
+                    <p id="guide-description" class="guide-description">Move hand near forehead and wave outward.</p>
+                    <p id="guide-match-status" class="guide-match waiting">Show this sign in frame to compare.</p>
+                </div>
+
+                <!-- Detailed predictions -->
+                <div class="predictions-grid">
+                    <div class="prediction-card">
+                        <h3>Gesture</h3>
+                        <p id="gesture" class="value">---</p>
+                        <p class="label">Recognized hand movement</p>
+                    </div>
+                    
+                    <div class="prediction-card">
+                        <h3>Sentiment</h3>
+                        <p id="sentiment" class="value">---</p>
+                        <p class="label">Emotional context (facial)</p>
+                    </div>
+                    
+                    <div class="prediction-card">
+                        <h3>Sentence Type</h3>
+                        <p id="sentence-type" class="value">---</p>
+                        <p class="label">Grammatical structure</p>
+                    </div>
+                    
+                    <div class="prediction-card">
+                        <h3>Confidence</h3>
+                        <p id="confidence" class="value">---</p>
+                        <p class="label" id="confidence-label"></p>
+                    </div>
+                </div>
+
+                <!-- Statistics -->
+                <div class="stats-section">
+                    <h3>Real-Time Metrics</h3>
+                    <div class="stats-grid">
+                        <div class="stat">
+                            <span class="stat-label">Frames Processed:</span>
+                            <span id="frame-count" class="stat-value">0</span>
+                        </div>
+                        <div class="stat">
+                            <span class="stat-label">Inference Time:</span>
+                            <span id="inference-time" class="stat-value">0 ms</span>
+                        </div>
+                        <div class="stat">
+                            <span class="stat-label">Hand Landmarks:</span>
+                            <span id="hand-landmarks-count" class="stat-value">0/42</span>
+                        </div>
+                        <div class="stat">
+                            <span class="stat-label">Face Landmarks:</span>
+                            <span id="face-landmarks-count" class="stat-value">0/20</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p>Multi-Modal ISL Translator Prototype | For Academic Demonstration & ML Research</p>
+            <p>Backend: FastAPI + Python | Frontend: HTML5 + MediaPipe | Computer Vision: MediaPipe</p>
+        </footer>
+    </div>
+
+    <!-- MediaPipe Libraries (must load before app.js) -->
+    <script>
+        (function loadMediaPipe() {
+            const assetVersion = '20260303-3';
+            const cdns = [
+                `./assets/mediapipe/vision_bundle.js?v=${assetVersion}`,
+                'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/vision_bundle.js',
+                'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/vision_bundle.js'
+            ];
+
+            function hasMediaPipeApi() {
+                const globalApi = window.HandLandmarker && window.FilesetResolver;
+                const visionApi = window.vision?.HandLandmarker && window.vision?.FilesetResolver;
+                return Boolean(globalApi || visionApi);
+            }
+
+            function exposeMediaPipeApi(moduleNamespace) {
+                const candidate = moduleNamespace?.default || moduleNamespace || {};
+
+                if (candidate.HandLandmarker) {
+                    window.HandLandmarker = candidate.HandLandmarker;
+                }
+                if (candidate.FaceLandmarker) {
+                    window.FaceLandmarker = candidate.FaceLandmarker;
+                }
+                if (candidate.FilesetResolver) {
+                    window.FilesetResolver = candidate.FilesetResolver;
+                }
+
+                if (candidate.HandLandmarker || candidate.FilesetResolver) {
+                    window.vision = Object.assign({}, window.vision || {}, candidate);
+                }
+            }
+
+            window.__mediapipeScriptLoadError = null;
+            window.__mediapipeScriptSource = null;
+            window.__mediapipeScriptReadyPromise = new Promise((resolve, reject) => {
+                async function loadScript(index) {
+                    if (index >= cdns.length) {
+                        const message = 'MediaPipe script failed to load from all configured sources';
+                        window.__mediapipeScriptLoadError = message;
+                        console.warn('⚠', message);
+                        reject(new Error(message));
+                        return;
+                    }
+
+                    try {
+                        const moduleNamespace = await import(cdns[index]);
+                        exposeMediaPipeApi(moduleNamespace);
+
+                        if (hasMediaPipeApi()) {
+                            window.__mediapipeScriptSource = cdns[index];
+                            console.log('✓ MediaPipe loaded from', cdns[index]);
+                            resolve();
+                            return;
+                        }
+
+                        console.warn('⚠ MediaPipe module loaded but API unavailable from', cdns[index]);
+                        loadScript(index + 1);
+                    } catch (error) {
+                        console.warn('⚠ Failed to import MediaPipe from', cdns[index], error);
+                        loadScript(index + 1);
+                    }
+                }
+
+                loadScript(0);
+            });
+        })();
+    </script>
+    
+    <!-- Verification Script -->
+    <script>
+        // Log when MediaPipe is loaded
+        setTimeout(() => {
+            if (window.HandLandmarker && window.FaceLandmarker) {
+                console.log('✓ MediaPipe loaded successfully');
+            } else {
+                console.warn('⚠ MediaPipe not yet loaded');
+            }
+        }, 1000);
+    </script>
+
+    <!-- Application Scripts -->
+    <script src="app.js?v=20260506-1"></script>
+</body>
+</html>

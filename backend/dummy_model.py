@@ -280,38 +280,44 @@ def classify_gesture(hand_landmarks, hand_stats, face_expression=None, sentiment
         str: Classified gesture
     """
     hand_pose = _analyze_hand_pose(hand_landmarks, previous_hand_landmarks=previous_hand_landmarks)
-
-    # The synthetic dataset is primarily separated by the landmark mean, so use a compact
-    # threshold-based classifier here instead of brittle pose heuristics.
     mean_val = hand_stats.get("mean", 0.0)
-    std_val = hand_stats.get("std", 0.0)
-    range_val = hand_stats.get("range", 0.0)
+    adjusted_mean = mean_val
 
-    # Simplified mapping tuned for the reduced vocabulary (HELLO, YES, NO, BYE, GOOD, BAD)
-    if mean_val < 0.28:
-        return "BAD"
-    if mean_val < 0.36:
-        return "NO"
-    if mean_val < 0.46:
-        return "YES"
-    if mean_val < 0.56:
-        return "HELLO"
-    if mean_val < 0.66:
-        return "GOOD"
-    # Anything higher is treated as a farewell/bye variant
-    return "BYE"
+    if face_expression:
+        brow_raise = float(face_expression.get("brow_raise", 0.0))
+        eye_opening = float(face_expression.get("eye_opening", 0.0))
+        mouth_opening = float(face_expression.get("mouth_opening", 0.0))
+        smile_width = float(face_expression.get("smile_width", 0.0))
+        expression_strength = float(face_expression.get("expression_strength", 0.0))
 
-    # If a trained temporal model exists, prefer it for gesture classification.
+        if smile_width >= 0.015 or mouth_opening >= 0.004:
+            adjusted_mean += 0.02
+        elif brow_raise >= 0.008 or eye_opening >= 0.007:
+            adjusted_mean += 0.01
+        elif expression_strength > 0.08 and hand_pose.get("motion", 0.0) > 0.02:
+            adjusted_mean -= 0.01
+
+    if sentiment_hint == "happy":
+        adjusted_mean += 0.01
+    elif sentiment_hint == "angry":
+        adjusted_mean -= 0.02
+    elif sentiment_hint == "questioning" and hand_pose.get("open_count", 0) >= 3:
+        adjusted_mean += 0.005
+
+    adjusted_mean = max(0.0, min(1.0, adjusted_mean))
+
+    # Prefer the trained temporal model when enough frames are available.
     model = _load_gesture_model()
     if model is not None:
         try:
-            if len(_gesture_window) >= getattr(model, "window_size", 5):
-                window_batch = [list(_gesture_window)[-getattr(model, "window_size", 5):]]
+            window_size = getattr(model, "window_size", 5)
+            if len(_gesture_window) >= window_size:
+                window_batch = [list(_gesture_window)[-window_size:]]
                 idx = int(model.predict(window_batch)[0])
                 if 0 <= idx < len(GESTURES):
                     return GESTURES[idx]
         except Exception:
-            # On any model error, fall back to rule-based classifier below
+            # On any model error, fall back to the rule-based classifier below.
             pass
 
     # Dataset centroid fallback for values outside the synthetic thresholds.
@@ -320,8 +326,21 @@ def classify_gesture(hand_landmarks, hand_stats, face_expression=None, sentiment
     if centroid_choice:
         return centroid_choice
 
-    # Final conservative fallback.
-    return "HELLO"
+    # The synthetic dataset is primarily separated by the landmark mean, so use a compact
+    # threshold-based classifier here instead of brittle pose heuristics.
+    # Simplified mapping tuned for the reduced vocabulary (HELLO, YES, NO, BYE, GOOD, BAD)
+    if adjusted_mean < 0.28:
+        return "BAD"
+    if adjusted_mean < 0.36:
+        return "NO"
+    if adjusted_mean < 0.46:
+        return "YES"
+    if adjusted_mean < 0.56:
+        return "HELLO"
+    if adjusted_mean < 0.66:
+        return "GOOD"
+    # Anything higher is treated as a farewell/bye variant
+    return "BYE"
 
 
 def classify_sentiment(face_stats, face_expression=None, hand_stats=None, hand_pose=None):
@@ -500,7 +519,14 @@ def predict(hand_landmarks, face_landmarks, face_expression=None):
     
     # Deterministic confidence proxy from feature stability
     motion_stats = summarize_vector(gesture_features)
-    confidence = 0.58 + min(0.35, hand_stats.get("std", 0.0) + (face_stats.get("std", 0.0) * 0.35) + (motion_stats["std"] * 0.25))
+    expression_strength = float((face_expression or {}).get("expression_strength", 0.0))
+    confidence = 0.58 + min(
+        0.35,
+        hand_stats.get("std", 0.0)
+        + (face_stats.get("std", 0.0) * 0.35)
+        + (motion_stats["std"] * 0.25)
+        + (expression_strength * 0.08),
+    )
     
     return {
         "gesture": gesture,

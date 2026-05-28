@@ -219,7 +219,7 @@ async def batch_predict(batch_data: List[LandmarkInput]):
     results = []
     
     for data in batch_data:
-        result = predict(data.hand_landmarks, data.face_landmarks)
+        result = predict(data.hand_landmarks, data.face_landmarks, data.face_expression)
         
         translation = apply_isl_grammar(
             gesture=result["gesture"],
